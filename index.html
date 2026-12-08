@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#f6f1e8">
+  <title>Время создавать.</title>
+  <style>
+    :root{color:#30372f;background:#f6f1e8;font:17px/1.6 system-ui,sans-serif}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center}
+    main{width:min(100%,540px);padding:36px 24px}
+    h1{font:400 clamp(2.4rem,9vw,4.4rem)/1.08 Georgia,serif;letter-spacing:-.05em;margin:0 0 16px}
+    h1 span{color:#a55b40}p{margin:0;max-width:37ch;color:#555d51}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Время создавать<span>.</span></h1>
+    <p id="status" role="status">Открой мастерскую по QR-коду с открытки.</p>
+    <noscript><p>Для открытия мастерской включи JavaScript в браузере.</p></noscript>
+  </main>
+  <script>
+    (() => {
+      const storageKey = "vremya-sozdavat-card-key";
+      const fromLink = /^#k=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1];
+      let accessKey = fromLink;
+      if (!accessKey) {
+        try {
+          accessKey = sessionStorage.getItem(storageKey);
+        } catch {
+          return;
+        }
+      }
+      if (!accessKey || !/^[A-Za-z0-9_-]{43}$/.test(accessKey)) return;
+
+      const status = document.getElementById("status");
+      const openWorkshop = async () => {
+        status.textContent = "Открываю мастерскую…";
+        const keyBytes = Uint8Array.from(
+          atob(accessKey.replace(/-/g, "+").replace(/_/g, "/") + "="),
+          character => character.charCodeAt(0)
+        );
+        const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
+        const response = await fetch("workshop.bin", { credentials: "omit" });
+        if (!response.ok) throw new Error("Сборка недоступна");
+        const encrypted = new Uint8Array(await response.arrayBuffer());
+        const iv = encrypted.subarray(0, 12);
+        const data = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, encrypted.subarray(12));
+        const source = new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"));
+        const html = await new Response(source).text();
+        try {
+          sessionStorage.setItem(storageKey, accessKey);
+          if (fromLink) history.replaceState(null, "", location.pathname + location.search);
+        } catch {
+          // The scanned link remains usable when session storage is disabled.
+        }
+        document.open();
+        document.write(html);
+        document.close();
+      };
+
+      openWorkshop().catch(() => {
+        status.textContent = "Не удалось открыть мастерскую. Проверь интернет и отсканируй QR-код с открытки ещё раз.";
+      });
+    })();
+  </script>
+</body>
+</html>
